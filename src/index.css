@@ -19,7 +19,7 @@
 html, body, #root { height: 100%; }
 body { background: var(--color-ink); color: var(--color-fg); font-family: var(--font-sans); -webkit-tap-highlight-color: transparent; }
 .safe-b { padding-bottom: max(env(safe-area-inset-bottom), 0.5rem); }
-.safe-t { padding-top: max(env(safe-area-inset-top), 0rem); }
+.safe-t { padding-top: calc(env(safe-area-inset-top, 0px) + 1.75rem); }
 @layer base {
   input, select, textarea { font-size: 16px; color-scheme: dark; }
   select option { background: #131719; color: #eef2f0; }
