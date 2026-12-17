@@ -97,6 +97,73 @@ export function suggestAll(books) {
   return Object.fromEntries(Object.entries(books).map(([cur, b]) => [cur, suggestTransfers(b)]))
 }
 
+// ---- Optional exchange rates (informational only; ledgers and settling stay per currency) ----
+// A rate means "1 base currency = rate units of the foreign currency" (e.g. 1 MYR = 7.6 THB).
+
+/** Base-currency value of a foreign amount at a rate; null when there is no usable rate. */
+export function equivBase(cents, rate) {
+  const r = Number(rate)
+  return r > 0 ? Math.round(cents / r) : null
+}
+
+/** Average rate the pool money was bought at (foreign contributed / base value of it); null if no contribution has a rate. */
+export function poolAvgRate(contribs = []) {
+  let foreign = 0
+  let baseValue = 0
+  for (const c of contribs) {
+    const r = Number(c.rate)
+    if (!(r > 0)) continue
+    foreign += c.amount_cents
+    baseValue += c.amount_cents / r
+  }
+  return foreign > 0 && baseValue > 0 ? foreign / baseValue : null
+}
+
+/** An expense's own rate, else (pool-paid only) the pool's average rate, else null. */
+export function expenseRate(e, poolRate = null) {
+  const own = Number(e.rate)
+  if (own > 0) return own
+  return e.paid_by == null && poolRate > 0 ? poolRate : null
+}
+
+/** Sum expenses of ONE currency in base currency. `missing` counts expenses with no usable rate (left out of the total). */
+export function sumInBase(expenses, poolRate, base) {
+  let total = 0
+  let missing = 0
+  for (const e of expenses) {
+    if (e.currency === base) { total += e.amount_cents; continue }
+    const v = equivBase(e.amount_cents, expenseRate(e, poolRate))
+    if (v == null) missing++
+    else total += v
+  }
+  return { total, missing }
+}
+
+/**
+ * Whole trip in base currency: base-currency expenses plus foreign ones that have a rate.
+ * perPerson[memberId] is each person's share converted the same way.
+ */
+export function totalsInBase({ members, expenses = [], contributions = [], base = 'MYR' }) {
+  const perPerson = Object.fromEntries(members.map((m) => [m.id, 0]))
+  const poolRates = {}
+  for (const e of expenses) {
+    if (e.currency !== base && !(e.currency in poolRates)) {
+      poolRates[e.currency] = poolAvgRate(contributions.filter((c) => curOf(c, base) === e.currency))
+    }
+  }
+  let total = 0
+  let missing = 0
+  for (const e of expenses) {
+    const rate = e.currency === base ? 1 : expenseRate(e, poolRates[e.currency])
+    if (!(rate > 0)) { missing++; continue }
+    total += e.currency === base ? e.amount_cents : Math.round(e.amount_cents / rate)
+    for (const sp of e.splits ?? []) {
+      perPerson[sp.member_id] = (perPerson[sp.member_id] ?? 0) + (e.currency === base ? sp.share_cents : Math.round(sp.share_cents / rate))
+    }
+  }
+  return { total, missing, perPerson }
+}
+
 /** Fewest-transfers settlement: repeatedly match the biggest debtor with the biggest creditor. */
 export function suggestTransfers({ net, pool = 0 }) {
   const parties = Object.entries(net).map(([id, cents]) => ({ id, cents }))

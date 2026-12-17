@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
-  computeBalances, balancesByCurrency, currenciesUsed, suggestAll, suggestTransfers, transfersFor, splitEqual, sharesMatch, toBaseCents, parseCents, POOL,
+  computeBalances, equivBase, poolAvgRate, expenseRate, sumInBase, totalsInBase, balancesByCurrency, currenciesUsed, suggestAll, suggestTransfers, transfersFor, splitEqual, sharesMatch, toBaseCents, parseCents, POOL,
 } from './balance.js'
 
 const members = ['A', 'B', 'C', 'D'].map((id) => ({ id }))
@@ -215,5 +215,51 @@ describe('per-currency ledgers (no conversion)', () => {
     const all = suggestAll(balancesByCurrency({ members, expenses, contributions, base: 'MYR' }))
     expect(all.MYR.every((x) => x.to === 'A')).toBe(true)
     expect(all.THB.length).toBeGreaterThan(0)
+  })
+})
+
+describe('optional exchange rates', () => {
+  const sp = (o) => Object.entries(o).map(([member_id, share_cents]) => ({ member_id, share_cents }))
+  it('equivBase divides by the rate and ignores bad rates', () => {
+    expect(equivBase(40000, 7.6)).toBe(5263)
+    expect(equivBase(40000, null)).toBeNull()
+    expect(equivBase(40000, 0)).toBeNull()
+    expect(equivBase(40000, '7.6')).toBe(5263)
+  })
+  it('poolAvgRate is weighted and skips contributions without a rate', () => {
+    // RM 500 -> 3800 THB (7.6) and RM 250 -> 1750 THB (7.0)
+    const r = poolAvgRate([
+      { amount_cents: 380000, rate: 7.6 }, { amount_cents: 175000, rate: 7 }, { amount_cents: 99999 },
+    ])
+    expect(r).toBeCloseTo(555000 / 75000, 6)
+    expect(poolAvgRate([{ amount_cents: 100 }])).toBeNull()
+    expect(poolAvgRate([])).toBeNull()
+  })
+  it('expenseRate: own rate, else pool average for pool-paid only', () => {
+    expect(expenseRate({ rate: 8, paid_by: 'A' }, 7)).toBe(8)
+    expect(expenseRate({ paid_by: null }, 7)).toBe(7)
+    expect(expenseRate({ paid_by: 'A' }, 7)).toBeNull()
+  })
+  it('sumInBase counts missing rates and keeps base amounts as is', () => {
+    const r = sumInBase([
+      { currency: 'THB', amount_cents: 7600, rate: 7.6, paid_by: 'A' },
+      { currency: 'THB', amount_cents: 5000, paid_by: 'A' },
+      { currency: 'MYR', amount_cents: 1000, paid_by: 'A' },
+    ], null, 'MYR')
+    expect(r).toEqual({ total: 2000, missing: 1 })
+  })
+  it('totalsInBase: whole trip and per person in MYR', () => {
+    const expenses = [
+      { currency: 'MYR', amount_cents: 4000, paid_by: 'A', splits: sp({ A: 1000, B: 1000, C: 1000, D: 1000 }) },
+      { currency: 'THB', amount_cents: 76000, rate: 7.6, paid_by: 'B', splits: sp({ A: 19000, B: 19000, C: 19000, D: 19000 }) },
+      { currency: 'THB', amount_cents: 15200, paid_by: null, splits: sp({ A: 3800, B: 3800, C: 3800, D: 3800 }) }, // pool avg
+      { currency: 'THB', amount_cents: 9999, paid_by: 'C', splits: sp({ A: 9999 }) }, // no rate
+    ]
+    const contributions = [{ member_id: 'A', amount_cents: 380000, currency: 'THB', rate: 7.6 }]
+    const r = totalsInBase({ members, expenses, contributions, base: 'MYR' })
+    expect(r.total).toBe(4000 + 10000 + 2000)
+    expect(r.missing).toBe(1)
+    expect(r.perPerson.B).toBe(1000 + 2500 + 500)
+    expect(r.perPerson.D).toBe(1000 + 2500 + 500)
   })
 })

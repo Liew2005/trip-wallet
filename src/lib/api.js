@@ -91,8 +91,8 @@ export async function deleteExpense(expense) {
   await removeReceipt(expense.receipt_path)
 }
 
-export async function addContribution(tripId, memberId, amountCents, currency, note) {
-  check(await supabase.from('pool_contributions').insert({ trip_id: tripId, member_id: memberId, amount_cents: amountCents, currency, note }))
+export async function addContribution(tripId, memberId, amountCents, currency, note, rate = null) {
+  check(await supabase.from('pool_contributions').insert({ trip_id: tripId, member_id: memberId, amount_cents: amountCents, currency, note, ...(rate > 0 ? { rate } : {}) }))
 }
 export async function deleteContribution(id) {
   check(await supabase.from('pool_contributions').delete().eq('id', id))

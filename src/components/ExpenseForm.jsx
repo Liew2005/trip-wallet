@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { formatMoney, parseCents, sharesMatch, splitEqual } from '../lib/balance.js'
+import { equivBase, formatMoney, parseCents, poolAvgRate, curOf, sharesMatch, splitEqual } from '../lib/balance.js'
 import { deleteExpense, receiptUrl, removeReceipt, saveExpense, uploadReceipt } from '../lib/api.js'
 import { CATEGORIES } from './Feed.jsx'
 import { Avatar } from './ui.jsx'
@@ -9,7 +9,7 @@ const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d } catch { re
 const lsSet = (k, v) => { try { localStorage.setItem(k, v) } catch { /* ignore */ } }
 const today = () => new Date().toLocaleDateString('en-CA') // yyyy-mm-dd in local time
 
-export default function ExpenseForm({ data, tripId, me, cur, expense, mutate, onClose, books, setCur }) {
+export default function ExpenseForm({ data, tripId, me, base, cur, expense, mutate, onClose, books, setCur }) {
   const editing = Boolean(expense)
   const memberIds = data.members.map((m) => m.id)
 
@@ -23,6 +23,7 @@ export default function ExpenseForm({ data, tripId, me, cur, expense, mutate, on
   const [title, setTitle] = useState(expense?.title ?? '')
   const [amount, setAmount] = useState(expense ? (expense.amount_cents / 100).toFixed(2) : '')
   const [currency, setCurrency] = useState(expense?.currency ?? cur)
+  const [rate, setRate] = useState(expense?.rate ? String(Number(expense.rate)) : '')
   const [method, setMethod] = useState(expense ? (expense.paid_by == null ? 'pool' : 'friend') : lsGet(`tw:method:${tripId}`, 'friend'))
   const [friend, setFriend] = useState(expense?.paid_by ?? me)
   const [date, setDate] = useState(expense?.spent_on ?? today())
@@ -39,11 +40,20 @@ export default function ExpenseForm({ data, tripId, me, cur, expense, mutate, on
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const fileRef = useRef(null)
+  const camRef = useRef(null)
 
   // No conversion: every currency is its own ledger. The amount is stored as typed.
   const ccy = currency.trim().toUpperCase() || cur
   const amountCents = parseCents(amount)
   const baseCents = Number.isFinite(amountCents) ? amountCents : NaN
+  // Optional transaction rate: 1 base currency (MYR) = `rate` units of this currency. Informational only.
+  const foreign = ccy !== base
+  const rateNum = parseFloat(String(rate).replace(',', '.'))
+  const rateText = String(rate).trim()
+  const rateOk = !foreign || rateText === '' || rateNum > 0
+  const lastRate = foreign ? lsGet(`tw:rate:${tripId}:${ccy}`, '') : ''
+  const equiv = foreign && rateNum > 0 && Number.isFinite(amountCents) ? equivBase(amountCents, rateNum) : null
+  const poolRate = foreign ? poolAvgRate(data.contributions.filter((c) => curOf(c, base) === ccy)) : null
   const payerId = method === 'pool' ? null : friend
   const participants = memberIds.filter((id) => who.has(id))
   const poolNow = (books?.[ccy]?.pool ?? 0) + (expense && expense.paid_by == null && expense.currency === ccy ? expense.amount_cents : 0)
@@ -62,7 +72,7 @@ export default function ExpenseForm({ data, tripId, me, cur, expense, mutate, on
 
   const customSum = custom && shares ? Object.values(shares).reduce((a, b) => a + b, 0) : 0
   const customOk = !custom || (shares && sharesMatch(baseCents, shares))
-  const valid = title.trim() && Number.isFinite(amountCents) && amountCents > 0 && baseCents > 0 && shares && customOk && ccy.length === 3
+  const valid = title.trim() && Number.isFinite(amountCents) && amountCents > 0 && baseCents > 0 && shares && customOk && ccy.length === 3 && rateOk
 
   function pickFile(f) {
     if (!f) return
@@ -88,11 +98,13 @@ export default function ExpenseForm({ data, tripId, me, cur, expense, mutate, on
       const fields = {
         title: title.trim(), amount_cents: amountCents, currency: cu, fx_rate: 1,
         base_cents: amountCents, paid_by: payerId, category, spent_on: date, note: note.trim() || null, receipt_path: path,
+        ...(foreign && rateNum > 0 ? { rate: rateNum } : editing && expense.rate ? { rate: null } : {}),
         ...(editing ? {} : { created_by: me }),
       }
       await mutate(() => saveExpense({ tripId, id: expense?.id, fields, shares }))
       if (oldPath && oldPath !== path) removeReceipt(oldPath)
       lsSet(`tw:method:${tripId}`, method)
+      if (foreign && rateNum > 0) lsSet(`tw:rate:${tripId}:${cu}`, String(rateNum))
       setCur?.(cu)
       onClose()
     } catch (er) {
@@ -125,12 +137,32 @@ export default function ExpenseForm({ data, tripId, me, cur, expense, mutate, on
               <input className="num min-w-0 flex-1 bg-transparent text-4xl font-bold tracking-tight text-fg outline-none placeholder:text-line"
                 inputMode="decimal" placeholder="0.00" aria-label="Amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
               <input className="w-[4.75rem] flex-none rounded-full bg-raised px-2 py-2 text-center text-sm font-semibold uppercase text-fg outline-none" list="cur2" value={currency} maxLength={3} aria-label="Currency"
-                onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+                onChange={(e) => { setCurrency(e.target.value.toUpperCase()); setRate('') }} />
               <datalist id="cur2">{[...new Set([cur, ...Object.keys(books ?? {}), ...CURRENCIES])].map((c) => <option key={c} value={c} />)}</datalist>
             </div>
           </div>
 
           <input className="field" placeholder="What was it? (e.g. Dinner at night market)" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus={!editing} />
+
+          {foreign && (
+            <div className="card p-3.5">
+              <div className="flex items-center gap-2 text-sm">
+                <span className="flex-none">1 {base} =</span>
+                <input className="field !w-28 !py-1.5" inputMode="decimal" placeholder="rate" aria-label="Exchange rate" value={rate} onChange={(e) => setRate(e.target.value)} />
+                <span className="flex-none">{ccy}</span>
+                <span className="ml-auto text-xs text-mute">optional</span>
+              </div>
+              <div className="mt-1.5 text-xs text-mute">
+                {!rateOk ? <span className="text-coral">Enter a number, like 7.6</span>
+                  : equiv != null ? `≈ ${formatMoney(equiv, base)}`
+                  : method === 'pool' && poolRate ? `No rate: counts at the pool's average, 1 ${base} = ${poolRate.toFixed(2)} ${ccy}`
+                  : 'The rate you paid or exchanged at. Only used to total the trip back in ' + base + '.'}
+              </div>
+              {lastRate && rateText !== lastRate && (
+                <button type="button" className="chip mt-2" onClick={() => setRate(lastRate)}>Use last rate {lastRate}</button>
+              )}
+            </div>
+          )}
 
           <div className="card space-y-3 p-3.5">
             <div className="text-sm font-semibold text-mute">Paid with</div>
@@ -196,12 +228,18 @@ export default function ExpenseForm({ data, tripId, me, cur, expense, mutate, on
 
           <div>
             {shownReceipt && <img src={shownReceipt} alt="Receipt" className="mb-2 max-h-72 w-full rounded-2xl bg-surface object-contain" />}
-            <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => pickFile(e.target.files?.[0])} />
+            <input ref={camRef} type="file" accept="image/*" capture="environment" className="hidden" aria-label="Take receipt photo" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = '' }} />
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" aria-label="Choose receipt from gallery" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = '' }} />
             <div className="flex gap-2">
-              <button type="button" onClick={() => fileRef.current?.click()}
-                className="flex h-14 flex-1 items-center justify-center gap-2.5 rounded-2xl border-[1.5px] border-dashed border-[#3a4347] text-sm font-medium text-mute">
+              <button type="button" onClick={() => camRef.current?.click()}
+                className="flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-[#3a4347] text-sm font-medium text-mute">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4zM12 16.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z" /></svg>
-                {shownReceipt ? 'Replace receipt photo' : 'Add receipt photo'}
+                Take photo
+              </button>
+              <button type="button" onClick={() => fileRef.current?.click()}
+                className="flex h-14 flex-1 items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed border-[#3a4347] text-sm font-medium text-mute">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 5h16v14H4zM4 16l4.5-4.5 3.5 3.5 3-3 5 5M9 9.5h.01" /></svg>
+                From gallery
               </button>
               {shownReceipt && <button type="button" className="btn btn-ghost !px-4 text-sm" onClick={() => { setFile(null); setPreview(null); setReceiptPath(null) }}>Remove</button>}
             </div>

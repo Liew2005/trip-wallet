@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { formatMoney, curOf } from '../lib/balance.js'
+import { equivBase, expenseRate, formatMoney, curOf, poolAvgRate, sumInBase } from '../lib/balance.js'
 import { receiptUrl } from '../lib/api.js'
 import { CategoryTile } from './ui.jsx'
 
@@ -33,6 +33,9 @@ export default function Feed({ data, base, cur, nameOf, onOpen, balances, onPool
     return g
   }, [list])
 
+  const foreign = cur !== base
+  const poolRate = foreign ? poolAvgRate(data.contributions.filter((c) => curOf(c, base) === cur)) : null
+  const inBase = foreign ? sumInBase(list, poolRate, base) : null
   const total = list.reduce((a, e) => a + e.amount_cents, 0)
   const putIn = data.contributions.filter((c) => curOf(c, base) === cur).reduce((a, c) => a + c.amount_cents, 0)
   const pct = putIn > 0 ? Math.max(0, Math.min(100, Math.round((balances.pool / putIn) * 100))) : 0
@@ -49,7 +52,8 @@ export default function Feed({ data, base, cur, nameOf, onOpen, balances, onPool
         <div className="card p-4">
           <div className="text-xs text-mute">{who === 'all' && cat === 'all' ? 'Total spent' : 'Filtered total'}</div>
           <div className="num mt-1 text-3xl font-bold">{formatMoney(total, cur)}</div>
-          <div className="mt-[1.65rem] text-xs text-mute">{list.length} expense{list.length === 1 ? '' : 's'}</div>
+          {inBase && inBase.total > 0 && <div className="num mt-1 text-sm font-semibold text-mute">≈ {formatMoney(inBase.total, base)}</div>}
+          <div className={`${inBase && inBase.total > 0 ? 'mt-2' : 'mt-[1.65rem]'} text-xs text-mute`}>{list.length} expense{list.length === 1 ? '' : 's'}{inBase && inBase.missing > 0 ? ` · ${inBase.missing} no rate` : ''}</div>
         </div>
       </div>
 
@@ -87,6 +91,9 @@ export default function Feed({ data, base, cur, nameOf, onOpen, balances, onPool
                   </div>
                   <div className="text-right">
                     <div className="num text-base font-semibold">{formatMoney(e.amount_cents, e.currency)}</div>
+                    {foreign && equivBase(e.amount_cents, expenseRate(e, poolRate)) != null && (
+                      <div className="text-xs text-mute">≈ {formatMoney(equivBase(e.amount_cents, expenseRate(e, poolRate)), base)}</div>
+                    )}
                   </div>
                 </button>
               )

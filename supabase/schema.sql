@@ -30,6 +30,7 @@ create table if not exists public.expenses (
   title text not null,
   amount_cents bigint not null check (amount_cents > 0),   -- in the expense's own currency
   currency text not null,
+  rate numeric check (rate > 0),                         -- optional: 1 base currency = rate units of this currency
   fx_rate numeric not null default 1 check (fx_rate > 0),  -- 1 unit of currency = fx_rate base units
   base_cents bigint not null check (base_cents > 0),       -- amount converted to base currency
   paid_by uuid references public.members(id) on delete restrict, -- NULL = paid from the pool
@@ -56,6 +57,7 @@ create table if not exists public.pool_contributions (
   amount_cents bigint not null check (amount_cents > 0),
   contributed_on date not null default current_date,
   currency text,
+  rate numeric check (rate > 0),                         -- optional: 1 base currency = rate units of this currency
   note text,
   created_at timestamptz not null default now()
 );
