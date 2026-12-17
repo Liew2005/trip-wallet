@@ -75,29 +75,51 @@ Phone (React PWA)  ──►  Supabase Postgres (RLS)  ◄──  Other phones
 | Tests | Vitest (balance, split, settlement and rate logic) |
 | Hosting | Any static host (Vercel, Netlify, Cloudflare Pages) |
 
-## Getting started
+## Deploy your own copy
 
-**Prerequisites:** Node 20+ and a free [Supabase](https://supabase.com) project.
+This repo is the code only. You run your own copy on your own free accounts, so nothing is shared with the author and nobody else pays for your usage. About 15 minutes, no credit card needed.
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FLiew2005%2Ftrip-wallet&env=VITE_SUPABASE_URL,VITE_SUPABASE_ANON_KEY&envDescription=Your%20own%20Supabase%20project%20URL%20and%20anon%20key&envLink=https%3A%2F%2Fgithub.com%2FLiew2005%2Ftrip-wallet%23deploy-your-own-copy)
+
+**Step 1. Get the code.** Click **Use this template** (or **Fork**) at the top of this page to copy the repo into your own GitHub account.
+
+**Step 2. Create your database.**
+1. Sign up at [supabase.com](https://supabase.com) and create a new project (the free tier is enough).
+2. Open **SQL Editor → New query**, paste the whole of [`supabase/schema.sql`](supabase/schema.sql) and click **Run**. This creates the tables, the security policies and the `receipts` storage bucket. A fresh install needs only this file.
+3. Open **Project Settings → API** and note two values:
+   - **Project URL**, like `https://abcdefgh.supabase.co`. Use the base URL, not the dashboard address.
+   - **Publishable (anon) key**, which starts with `sb_publishable_`.
+
+**Step 3. Deploy the app.**
+1. Sign up at [vercel.com](https://vercel.com) with GitHub, then **Add New → Project** and import *your* copy of the repo.
+2. Keep the detected Vite settings and add two **Environment Variables**:
+
+   | Name | Value |
+   | --- | --- |
+   | `VITE_SUPABASE_URL` | your Project URL |
+   | `VITE_SUPABASE_ANON_KEY` | your publishable key |
+
+3. Click **Deploy**. You get a link like `https://<your-project>.vercel.app`.
+
+**Step 4. Use it.** Open your link, create a trip, share the trip link from the **Trip** tab, and add the app to your home screen. Each friend opens the link and taps their own name.
+
+If you change the environment variables later, redeploy once so the new values are built in.
+
+### Run it locally
+
+**Prerequisites:** Node 20+.
 
 ```bash
-git clone <your-fork-or-this-repo>
+git clone https://github.com/<your-username>/trip-wallet.git
 cd trip-wallet
 npm install
-cp .env.example .env     # then fill in the two values below
+cp .env.example .env     # fill in your own two Supabase values
 npm run dev
 ```
 
-1. In Supabase, open **SQL Editor** and run [`supabase/schema.sql`](supabase/schema.sql). It creates the tables, the Row Level Security policies and the `receipts` storage bucket.
-2. In **Project Settings → API**, copy the project URL (it looks like `https://<ref>.supabase.co`) and the publishable (anon) key into `.env`:
+Your `.env` stays on your machine; it is listed in `.gitignore`.
 
-   ```env
-   VITE_SUPABASE_URL=https://YOUR-PROJECT.supabase.co
-   VITE_SUPABASE_ANON_KEY=your-publishable-key
-   ```
-
-3. Open the app, create a trip, and share the link from the **Trip** tab.
-
-Upgrading an existing database? Run the migrations in order, each once:
+Upgrading a database made from an older version of this repo? Run these once, in order:
 
 | File | Adds |
 | --- | --- |
@@ -112,10 +134,7 @@ Upgrading an existing database? Run the migrations in order, each once:
 | `npm run build` | Production build (with PWA service worker) |
 | `npm run preview` | Serve the production build locally |
 | `npm test` | Run the unit tests |
-
-### Deploying
-
-Push to GitHub and import the repo into a static host. For Vercel, keep the Vite defaults and add the two `VITE_SUPABASE_*` environment variables. Routing uses `#/` links, so no rewrite rules are needed.
+| `npm run check:public` | Scan for keys, project URLs and `.env` files before publishing |
 
 ## Project structure
 
@@ -135,6 +154,8 @@ src/
 │  ├─ TripInfo.jsx      invite link, people, trip totals, CSV export
 │  └─ Home.jsx          create a trip, recent trips
 └─ index.css            design tokens (dark theme)
+scripts/
+└─ check-public.mjs     pre-publish scan for secrets
 supabase/
 ├─ schema.sql           tables, RLS policies, storage bucket
 └─ migration-*.sql      upgrade scripts for existing databases
@@ -155,4 +176,4 @@ supabase/
 
 ---
 
-<sub>Built with React, Vite and Supabase.</sub>
+<sub>Released under the [MIT License](LICENSE). Built with React, Vite and Supabase.</sub>
